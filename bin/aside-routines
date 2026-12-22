@@ -1,0 +1,11 @@
+#!/usr/bin/env node
+import { runCli } from "../src/cli.mjs";
+import { errorLine } from "../src/slack.mjs";
+
+try {
+  const code = await runCli(process.argv.slice(2), process.env);
+  if (code !== 0) process.exitCode = code;
+} catch (error) {
+  process.stderr.write(`error: ${errorLine(error)}\n`);
+  process.exitCode = 1;
+}

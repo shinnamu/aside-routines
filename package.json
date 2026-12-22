@@ -1,0 +1,46 @@
+{
+  "name": "aside-routines",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Unofficial Slack app for Aside Browser routines",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shinnamu/aside-routines.git"
+  },
+  "homepage": "https://github.com/shinnamu/aside-routines#readme",
+  "bugs": {
+    "url": "https://github.com/shinnamu/aside-routines/issues"
+  },
+  "keywords": [
+    "aside",
+    "aside-browser",
+    "slack",
+    "socket-mode",
+    "routines",
+    "block-kit"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "aside-routines": "bin/aside-routines"
+  },
+  "files": [
+    "bin",
+    "src",
+    "apps",
+    ".env.example",
+    "README.md",
+    "README.ko.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
