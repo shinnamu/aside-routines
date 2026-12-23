@@ -2,7 +2,7 @@
 
 # aside-routines
 
-**aside-routines** is an unofficial Slack app for Aside Browser routines. It keeps scheduled reports concise inside your Slack channels, lets you tap a button to reply in-thread, and exposes a read-only routine list in Slack App Home. Only reports a routine sends through `aside-routines post` become cards; it does not convert existing routine output automatically.
+**aside-routines** is an unofficial Slack app for Aside Browser routines. It keeps scheduled reports concise inside the Slack channels you already use, lets you tap a button to reply in-thread, and exposes a read-only routine list in Slack App Home. Only reports a routine sends through `aside-routines post` become cards; it does not convert existing routine output automatically.
 
 > **Original problem:** Scheduled routines dumped long walls of text into Slack. On a phone, I scrolled past the decision and typed the same reply by hand.
 >
@@ -16,7 +16,7 @@ click     owner tap -> 1 user-token reply in same thread -> buttons collapse + t
 home      read-only 1:1 routine list from local state.db (zero prompt access)
 ```
 
-This is an unofficial project, not an Aside product. It runs locally on macOS, Linux, and Windows (Node.js 20+; Node.js 22.13+ recommended for built-in `node:sqlite` without flags) with zero runtime dependencies, zero build step, and no cloud relay. Not yet tested on Windows.
+This is an unofficial project, not an Aside product. It runs locally on macOS, Linux, and Windows (Node.js 20+; Node.js 22.13+ recommended for built-in `node:sqlite` without flags) with zero runtime dependencies, zero build step, and no cloud relay. Not yet tested on a real Windows machine.
 
 ## Surface
 

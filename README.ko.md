@@ -2,13 +2,13 @@
 
 # aside-routines
 
-**aside-routines**는 Aside Browser 예약 루틴을 위한 비공식 Slack 앱입니다. 쓰던 Slack 채널에서 루틴 보고를 폰 한 화면 크기로 줄이고, 버튼 한 번으로 같은 스레드에 답글을 남기며, Slack App Home에 읽기 전용 루틴 목록을 보여줍니다. 루틴이 `aside-routines post`로 보낸 보고만 카드가 되며, 기존 루틴의 보고를 자동으로 바꾸지는 않습니다.
+**aside-routines**는 Aside Browser 예약 루틴을 위한 비공식 Slack 앱입니다. 이미 쓰는 Slack 채널에서 루틴 보고를 폰 한 화면 크기로 줄이고, 버튼 한 번으로 같은 스레드에 답글을 남기며, Slack App Home에 읽기 전용 루틴 목록을 보여줍니다. 루틴이 `aside-routines post`로 보낸 보고만 카드가 되며, 기존 루틴의 보고를 자동으로 바꾸지는 않습니다.
 
 > **원래 문제:** 예약 루틴이 긴 본문을 채널에 그대로 쏟아내서, 폰에서는 핵심 결정이 스크롤에 묻히고 같은 답장을 매번 손으로 쳤습니다.
 >
 > **다시 규정한 문제:** 폰 화면 한 장에 들어오는 루틴 카드는 어떤 모양이어야 하고, 버튼은 무슨 일만 해야 할까?
 >
-> **결과:** 짧은 채널 카드의 버튼을 누르면 본인 이름으로 같은 스레드에 답글 1건을 남기고 버튼 자리에 시각 기록 한 줄을 남기며, 이후 세션은 Aside 공식 Slack 연결이 이어갑니다.
+> **결과:** 짧은 채널 카드의 버튼을 누르면 본인 이름으로 같은 스레드에 답글 1건을 남기고 버튼 자리에 시각 기록 한 줄을 남기며, 이후 세션은 Aside 공식 Slack 연결이 이어받습니다.
 
 ```text
 report    원글 450자 이하 + 버튼 2~5개  (자세한 내용은 ===THREAD===로 분리)
@@ -71,7 +71,7 @@ node bin/aside-routines manifest --name "my-routines" --display-name "Routines"
 
 - `SLACK_APP_TOKEN`(`xapp-...`, `connections:write`): 로컬 Socket Mode 연결.
 - `SLACK_BOT_TOKEN`(`xoxb-...`, 봇 `chat:write`): 루틴 보고 게시, 원글 접기 갱신, App Home 발행.
-- `SLACK_USER_TOKEN`(`xoxp-...`, 사용자 `chat:write`): 버튼 클릭 시 소유자 본인 이름으로 같은 스레드에 답글 1건을 게시해 Aside 공식 Slack 연결이 세션을 이어가게 합니다. 접근 가능한 채널에 본인 이름으로 쓸 수 있는 권한이므로 토큰은 로컬(키체인·비공개 `.env`)에만 보관하고, 필요 없으면 Slack 앱 설정 **OAuth & Permissions**에서 언제든 철회할 수 있습니다.
+- `SLACK_USER_TOKEN`(`xoxp-...`, 사용자 `chat:write`): 버튼 클릭 시 소유자 본인 이름으로 같은 스레드에 답글 1건을 게시해 Aside 공식 Slack 연결이 세션을 이어받게 합니다. 접근 가능한 채널에 본인 이름으로 쓸 수 있는 권한이므로 토큰은 로컬(키체인·비공개 `.env`)에만 보관하고, 필요 없으면 Slack 앱 설정 **OAuth & Permissions**에서 언제든 철회할 수 있습니다.
 - `SLACK_OWNER_ID`: 소유자 Slack 사용자 ID(`U...` 또는 `W...`). `check`와 `serve`가 `auth.test`로 `SLACK_USER_TOKEN` 소유자와 워크스페이스 일치를 검증합니다.
 
 `.env`를 불러온 뒤 `check`와 `serve`를 실행합니다.
