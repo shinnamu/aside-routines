@@ -5,10 +5,14 @@ const DAY_MS = 86_400_000;
 const DAY_NAMES = { SU: "Sunday", MO: "Monday", TU: "Tuesday", WE: "Wednesday", TH: "Thursday", FR: "Friday", SA: "Saturday" };
 const SHORT_DAYS = { SU: "Sun", MO: "Mon", TU: "Tue", WE: "Wed", TH: "Thu", FR: "Fri", SA: "Sat" };
 const KO_DAYS = { SU: "일", MO: "월", TU: "화", WE: "수", TH: "목", FR: "금", SA: "토" };
+const KO_FULL_DAYS = { SU: "일요일", MO: "월요일", TU: "화요일", WE: "수요일", TH: "목요일", FR: "금요일", SA: "토요일" };
+const EN_ORDINALS = { "1": "first", "2": "second", "3": "third", "4": "fourth", "-1": "last" };
+const KO_ORDINALS = { "1": "첫째", "2": "둘째", "3": "셋째", "4": "넷째", "-1": "마지막" };
 const DAY_ORDER = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 const WEEKDAY_SET = new Set(["MO", "TU", "WE", "TH", "FR"]);
 const WEEKEND_SET = new Set(["SA", "SU"]);
 const CHANNEL_ID_RE = /^[CG][A-Z0-9]+$/;
+const SAFE_ASIDE_LINK_RE = /^(?:slack:\/\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]+|https:\/\/slack\.com\/app_redirect\?[A-Za-z0-9._~&=%-]+)$/;
 
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_HOME_BLOCKS = 100;
@@ -73,29 +77,39 @@ function parseByDay(byDayRaw) {
 }
 
 function parseByMonthDay(raw) {
-  if (!raw) return [];
-  return [
-    ...new Set(
-      String(raw)
-        .split(",")
-        .map((v) => Number(v.trim()))
-        .filter((n) => Number.isInteger(n) && ((n >= 1 && n <= 31) || (n <= -1 && n >= -31))),
-    ),
-  ];
+  if (!raw) return { valid: true, days: [] };
+  const parts = String(raw).split(",").map((v) => v.trim()).filter(Boolean);
+  const days = [];
+  for (const part of parts) {
+    const n = Number(part);
+    if (!Number.isInteger(n) || n === 0 || n > 31 || n < -1) {
+      return { valid: false, days: [] };
+    }
+    if (!days.includes(n)) days.push(n);
+  }
+  return { valid: true, days };
 }
 
 function formatMonthDays(monthDays, ko) {
   if (!monthDays.length) return "";
   if (ko) {
-    return monthDays.map((d) => (d === -1 ? "말일" : d < 0 ? `말일${d + 1}일` : `${d}일`)).join(", ");
+    return monthDays.map((d) => (d === -1 ? "말일" : `${d}일`)).join(", ");
   }
   if (monthDays.length === 1) {
     const d = monthDays[0];
     if (d === -1) return "on the last day";
-    if (d < 0) return `on day ${d}`;
     return `on day ${d}`;
   }
   return `on days ${monthDays.map((d) => (d === -1 ? "last" : String(d))).join(", ")}`;
+}
+
+function formatMonthlyByDay(byDayRaw, ko) {
+  const clean = String(byDayRaw || "").trim().toUpperCase();
+  const match = /^([1-4]|-1)(MO|TU|WE|TH|FR|SA|SU)$/.exec(clean);
+  if (!match) return "";
+  const [, ord, day] = match;
+  if (ko) return `${KO_ORDINALS[ord]} ${KO_FULL_DAYS[day]}`;
+  return `on the ${EN_ORDINALS[ord]} ${DAY_NAMES[day]}`;
 }
 
 function formatByDayBase(days, interval, freq, ko) {
@@ -119,11 +133,29 @@ function parseRruleMeta(rrule) {
   const source = String(rrule || "").trim();
   const lines = source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   let tzid = "";
+  let dtstart = null;
   for (const l of lines) {
-    const tzMatch = /(?:^|;)TZID=([^:;]+)/i.exec(l);
-    if (tzMatch) {
-      tzid = tzMatch[1].trim();
-      break;
+    if (!tzid) {
+      const tzMatch = /(?:^|;)TZID=([^:;]+)/i.exec(l);
+      if (tzMatch) tzid = tzMatch[1].trim();
+    }
+    if (!dtstart && /^DTSTART(?:;[^:]*)?:/i.test(l)) {
+      const colonIdx = l.indexOf(":");
+      const val = colonIdx >= 0 ? l.slice(colonIdx + 1).trim() : "";
+      const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/i.exec(val);
+      if (m) {
+        const lineTzMatch = /(?:^|;)TZID=([^:;]+)/i.exec(l);
+        dtstart = {
+          year: Number(m[1]),
+          month: Number(m[2]),
+          day: Number(m[3]),
+          hour: Number(m[4]),
+          minute: Number(m[5]),
+          second: Number(m[6]),
+          isUtc: Boolean(m[7]),
+          tzid: lineTzMatch ? lineTzMatch[1].trim() : "",
+        };
+      }
     }
   }
   const line = lines.find((item) => /^RRULE:/i.test(item)) || lines.find((item) => /(?:^|;)FREQ=/i.test(item)) || "";
@@ -132,7 +164,7 @@ function parseRruleMeta(rrule) {
     const idx = part.indexOf("=");
     if (idx > 0) map[part.slice(0, idx).trim().toUpperCase()] = part.slice(idx + 1).trim().toUpperCase();
   }
-  return { map, tzid };
+  return { map, tzid, dtstart };
 }
 
 function parseRruleClocks(map) {
@@ -165,19 +197,20 @@ function formatUtcOffsetFromMinutes(diffMinutes) {
 }
 
 function resolveScheduleTimeZoneLabel(clocks, tzid, nextRunIso, displayTimeZone) {
+  const effectiveTz = displayTimeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "";
   if (tzid) {
-    if (!displayTimeZone || tzid !== displayTimeZone) return tzid;
+    if (!effectiveTz || tzid !== effectiveTz) return tzid;
     return "";
   }
-  if (!clocks.length || !nextRunIso || !displayTimeZone) return "";
+  if (!clocks.length || !nextRunIso || !effectiveTz) return "";
   const ms = Date.parse(nextRunIso);
   if (Number.isNaN(ms)) return "";
-  const displayParts = zonedParts(ms, displayTimeZone);
+  const displayParts = zonedParts(ms, effectiveTz);
   const displayClock = `${displayParts.hour}:${displayParts.minute}`;
   if (clocks.includes(displayClock)) return "";
 
   const hostTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-  if (hostTz && hostTz !== displayTimeZone) {
+  if (hostTz && hostTz !== effectiveTz) {
     const hostParts = zonedParts(ms, hostTz);
     if (clocks.includes(`${hostParts.hour}:${hostParts.minute}`)) return hostTz;
   }
@@ -224,12 +257,65 @@ function formatUntilSuffix(untilRaw, ko) {
   return ko ? ` (${dateText}까지)` : ` (until ${dateText})`;
 }
 
-export function formatScheduleText(rawItem, lang, timeZone) {
+function formatPartsDateClock(parts, lang, nowMs, timeZone, { omitClock = false, capitalize = false } = {}) {
+  const np = zonedParts(nowMs, timeZone);
+  const diff = (
+    Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)) -
+    Date.UTC(Number(np.year), Number(np.month) - 1, Number(np.day))
+  ) / DAY_MS;
+  const hhmm = `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+  const midUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), 12, 0, 0);
+  if (lang === "ko") {
+    let dayLabel;
+    if (diff === 0) dayLabel = "오늘";
+    else if (diff === 1) dayLabel = "내일";
+    else {
+      const weekday = makeDateTimeFormatter("ko-KR", { timeZone: "UTC", weekday: "short" }).format(midUtc);
+      dayLabel = `${Number(parts.month)}/${Number(parts.day)}(${weekday})`;
+    }
+    return omitClock ? dayLabel : `${dayLabel} ${hhmm}`;
+  }
+  let dayLabel;
+  if (diff === 0) dayLabel = capitalize ? "Today" : "today";
+  else if (diff === 1) dayLabel = capitalize ? "Tomorrow" : "tomorrow";
+  else dayLabel = makeDateTimeFormatter("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(midUtc);
+  return omitClock ? dayLabel : `${dayLabel} ${hhmm}`;
+}
+
+function formatDateClockLabel(iso, lang, nowMs, timeZone, options = {}) {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  return formatPartsDateClock(zonedParts(ms, timeZone), lang, nowMs, timeZone, options);
+}
+
+function formatOneOffSchedule(item, dtstart, lang, nowMs, timeZone) {
+  if (item.nextRunAt) {
+    const label = formatDateClockLabel(item.nextRunAt, lang, nowMs, timeZone, { capitalize: true });
+    if (label) return label;
+  }
+  if (dtstart) {
+    if (dtstart.isUtc) {
+      const iso = `${String(dtstart.year).padStart(4, "0")}-${String(dtstart.month).padStart(2, "0")}-${String(dtstart.day).padStart(2, "0")}T${String(dtstart.hour).padStart(2, "0")}:${String(dtstart.minute).padStart(2, "0")}:${String(dtstart.second).padStart(2, "0")}Z`;
+      const label = formatDateClockLabel(iso, lang, nowMs, timeZone, { capitalize: true });
+      if (label) return label;
+    } else {
+      const base = formatPartsDateClock(dtstart, lang, nowMs, timeZone, { capitalize: true });
+      const tzLabel = dtstart.tzid && timeZone && dtstart.tzid !== timeZone ? ` (${dtstart.tzid})` : "";
+      return `${base}${tzLabel}`;
+    }
+  }
+  return lang === "ko" ? "1회" : "Once";
+}
+
+export function formatScheduleText(rawItem, lang, timeZone, now) {
   const item = normalizeRoutine(rawItem);
   if (!item) return "";
-  const { map, tzid } = parseRruleMeta(item.rrule);
+  const { map, tzid, dtstart } = parseRruleMeta(item.rrule);
   const ko = lang === "ko";
-  if (Number(map.COUNT || 0) === 1) return ko ? "1회" : "Once";
+  if (Number(map.COUNT || 0) === 1) {
+    return formatOneOffSchedule(item, dtstart, lang, resolveNowMs(now), timeZone);
+  }
   const freq = map.FREQ || "";
   if (!freq) return "";
   const interval = Math.max(1, Number(map.INTERVAL || 1) || 1);
@@ -256,8 +342,18 @@ export function formatScheduleText(rawItem, lang, timeZone) {
   if (freq === "HOURLY") return `${ko ? (interval === 1 ? "매시간" : `${interval}시간마다`) : (interval === 1 ? "Every hour" : `Every ${interval} hours`)}${untilSuffix}`;
   if (freq === "MINUTELY") return `${ko ? (interval === 1 ? "매분" : `${interval}분마다`) : (interval === 1 ? "Every minute" : `Every ${interval} minutes`)}${untilSuffix}`;
   if (freq === "MONTHLY") {
+    if (map.BYSETPOS) return "";
     const base = ko ? (interval === 1 ? "매달" : `${interval}개월마다`) : (interval === 1 ? "Every month" : `Every ${interval} months`);
-    const dayLabel = formatMonthDays(parseByMonthDay(map.BYMONTHDAY), ko);
+    if (map.BYDAY) {
+      if (map.BYMONTHDAY) return "";
+      const byDayLabel = formatMonthlyByDay(map.BYDAY, ko);
+      if (!byDayLabel) return "";
+      const parts = [base, byDayLabel, clock].filter(Boolean);
+      return `${parts.join(" ")}${untilSuffix}`;
+    }
+    const monthDayMeta = parseByMonthDay(map.BYMONTHDAY);
+    if (!monthDayMeta.valid) return "";
+    const dayLabel = formatMonthDays(monthDayMeta.days, ko);
     const parts = [base, dayLabel, clock].filter(Boolean);
     return `${parts.join(" ")}${untilSuffix}`;
   }
@@ -266,29 +362,6 @@ export function formatScheduleText(rawItem, lang, timeZone) {
     return `${clock ? `${base} ${clock}` : base}${untilSuffix}`;
   }
   return "";
-}
-
-function formatNextRunLabel(iso, lang, nowMs, timeZone) {
-  if (!iso) return "";
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return "";
-  const p = zonedParts(ms, timeZone);
-  const np = zonedParts(nowMs, timeZone);
-  const diff = (
-    Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)) -
-    Date.UTC(Number(np.year), Number(np.month) - 1, Number(np.day))
-  ) / DAY_MS;
-  const hhmm = `${p.hour}:${p.minute}`;
-  if (lang === "ko") {
-    if (diff === 0) return `다음 오늘 ${hhmm}`;
-    if (diff === 1) return `다음 내일 ${hhmm}`;
-    const weekday = makeDateTimeFormatter("ko-KR", { ...(timeZone ? { timeZone } : {}), weekday: "short" }).format(ms);
-    return `다음 ${Number(p.month)}/${Number(p.day)}(${weekday}) ${hhmm}`;
-  }
-  if (diff === 0) return `today ${hhmm}`;
-  if (diff === 1) return `tomorrow ${hhmm}`;
-  const dateLabel = makeDateTimeFormatter("en-US", { ...(timeZone ? { timeZone } : {}), month: "short", day: "numeric" }).format(ms);
-  return `${dateLabel} ${hhmm}`;
 }
 
 function formatEpoch(value, lang, timeZone) {
@@ -312,8 +385,8 @@ export function formatRoutineStatus(status, lang) {
   const s = String(status || "").trim().toLowerCase();
   if (lang === "ko") {
     if (s === "active") return "활성";
-    if (s === "paused") return "일시 정지";
-    if (s === "completed") return "완료";
+    if (s === "paused") return "일시 정지됨";
+    if (s === "completed") return "완료됨";
     return s || "알 수 없음";
   }
   if (s === "active") return "Active";
@@ -330,14 +403,19 @@ function isFailedRunStatus(status) {
 function formatRunStatus(status, lang) {
   const s = String(status || "").trim().toLowerCase();
   if (lang === "ko") {
-    if (s === "idle" || s === "completed") return "완료";
+    if (s === "idle" || s === "completed") return "완료됨";
     if (s === "running" || s === "working" || s === "active") return "실행 중";
     if (isFailedRunStatus(s)) return "실패";
+    if (s === "aborted" || s === "interrupted") return "중단됨";
+    if (s === "suspended") return "확인 필요";
     return s || "알 수 없음";
   }
   if (s === "idle" || s === "completed") return "Completed";
   if (s === "running" || s === "working" || s === "active") return "Running";
   if (isFailedRunStatus(s)) return "Failed";
+  if (s === "aborted") return "Aborted";
+  if (s === "interrupted") return "Interrupted";
+  if (s === "suspended") return "Needs attention";
   return s ? s[0].toUpperCase() + s.slice(1) : "Unknown";
 }
 
@@ -391,31 +469,56 @@ function formatChannelMarkup(item, resolveChannel) {
   return CHANNEL_ID_RE.test(clean) ? `<#${clean}>` : "";
 }
 
-function formatRoutineRowText(item, lang, nowMs, timeZone, resolveChannel) {
-  const schedule = formatScheduleText(item, lang, timeZone);
-  const title = `*${escapeMrkdwn(item.name || item.id)}*`;
+function resolveDisplayName(item, resolveName) {
+  if (typeof resolveName === "function") {
+    try {
+      const custom = String(resolveName(item) ?? "").trim();
+      if (custom) return custom;
+    } catch {}
+  }
+  return String(item?.name || item?.id || "").trim();
+}
+
+function hasMatchingSingleClock(item, scheduleText, timeZone) {
+  if (!item?.nextRunAt || !scheduleText) return false;
+  const { map, tzid } = parseRruleMeta(item.rrule);
+  const clocks = parseRruleClocks(map);
+  if (clocks.length !== 1) return false;
+  if (!scheduleText.includes(clocks[0])) return false;
+  if (resolveScheduleTimeZoneLabel(clocks, tzid, item.nextRunAt, timeZone)) return false;
+  const ms = Date.parse(item.nextRunAt);
+  if (Number.isNaN(ms)) return false;
+  const p = zonedParts(ms, timeZone);
+  return clocks[0] === `${p.hour}:${p.minute}`;
+}
+
+function formatRoutineRowText(item, lang, nowMs, timeZone, resolveChannel, resolveName) {
+  const oneOff = isOneOffRoutine(item);
+  const rawSchedule = formatScheduleText(item, lang, timeZone, nowMs);
+  const schedule = rawSchedule || (lang === "ko" ? "사용자 지정" : "Custom schedule");
+  const title = `*${escapeMrkdwn(resolveDisplayName(item, resolveName))}*`;
   const channel = formatChannelMarkup(item, resolveChannel);
   const head = channel ? `${title}  ${channel}` : title;
-  const meta = [];
-  if (schedule) meta.push(schedule);
+  const meta = [schedule];
   if (item.status === "paused" || item.status === "completed") {
     meta.push(formatRoutineStatus(item.status, lang));
-  } else {
-    const next = formatNextRunLabel(item.nextRunAt, lang, nowMs, timeZone);
+  } else if (!oneOff && item.nextRunAt) {
+    const omitClock = hasMatchingSingleClock(item, rawSchedule, timeZone);
+    const next = formatDateClockLabel(item.nextRunAt, lang, nowMs, timeZone, { omitClock, capitalize: false });
     if (next) {
-      meta.push(lang === "ko" ? next : (schedule === "Once" ? next.replace(/^t/, (c) => c.toUpperCase()) : `Next ${next}`));
+      meta.push(lang === "ko" ? `다음은 ${next}` : `Next ${next}`);
     }
   }
   if (isFailedRunStatus(item.lastRunStatus)) {
     meta.push(lang === "ko" ? "최근 실행 실패" : "Last run failed");
   }
-  return meta.length ? `${head}\n${meta.join(" · ")}` : head;
+  return `${head}\n${meta.join(" · ")}`;
 }
 
-function buildRoutineRowBlock(item, lang, nowMs, timeZone, resolveChannel) {
+function buildRoutineRowBlock(item, lang, nowMs, timeZone, resolveChannel, resolveName) {
   const block = {
     type: "section",
-    text: { type: "mrkdwn", text: clipText(formatRoutineRowText(item, lang, nowMs, timeZone, resolveChannel)) },
+    text: { type: "mrkdwn", text: clipText(formatRoutineRowText(item, lang, nowMs, timeZone, resolveChannel, resolveName)) },
   };
   if (item.id) {
     block.block_id = `routine_row_${item.id}`;
@@ -423,7 +526,7 @@ function buildRoutineRowBlock(item, lang, nowMs, timeZone, resolveChannel) {
       type: "overflow",
       action_id: "routine_menu",
       options: [
-        { text: { type: "plain_text", text: lang === "ko" ? "상세 보기" : "Details" }, value: `details:${item.id}` },
+        { text: { type: "plain_text", text: lang === "ko" ? "세부사항" : "Details" }, value: `details:${item.id}` },
         { text: { type: "plain_text", text: lang === "ko" ? "실행 기록" : "Run history" }, value: `history:${item.id}` },
       ],
     };
@@ -449,6 +552,7 @@ export function buildRoutinesHomeView(routinesPayload, options = {}) {
   const nowMs = resolveNowMs(options.now);
   const timeZone = options.timeZone;
   const resolveChannel = options.resolveChannel;
+  const resolveName = options.resolveName;
   const pageSize = Math.max(1, Math.min(40, Math.floor(Number(options.pageSize ?? DEFAULT_PAGE_SIZE) || DEFAULT_PAGE_SIZE)));
   const requestedPage = Math.max(1, Math.floor(Number(options.page ?? 1) || 1));
   const stamp = routinesPayload?.measuredAt || "";
@@ -467,8 +571,6 @@ export function buildRoutinesHomeView(routinesPayload, options = {}) {
     const list = (routinesPayload.routines || []).map(normalizeRoutine).filter(Boolean);
     const active = list.filter((item) => item.status === "active");
     const paused = list.filter((item) => item.status === "paused");
-    const regular = active.filter((item) => !isOneOffRoutine(item));
-    const oneOff = active.filter((item) => isOneOffRoutine(item));
 
     if (list.length === 0) {
       blocks.push({
@@ -482,11 +584,7 @@ export function buildRoutinesHomeView(routinesPayload, options = {}) {
         },
       });
     } else {
-      const ordered = [
-        ...regular.map((item) => ({ groupKey: "regular", groupLabel: ko ? "정기" : "Recurring", groupTotal: regular.length, item })),
-        ...oneOff.map((item) => ({ groupKey: "oneOff", groupLabel: ko ? "1회" : "One-off", groupTotal: oneOff.length, item })),
-        ...paused.map((item) => ({ groupKey: "paused", groupLabel: ko ? "일시 정지" : "Paused", groupTotal: paused.length, item })),
-      ];
+      const ordered = [...active, ...paused];
       totalPages = Math.max(1, Math.ceil(ordered.length / pageSize));
       page = Math.min(requestedPage, totalPages);
       const start = (page - 1) * pageSize;
@@ -502,23 +600,9 @@ export function buildRoutinesHomeView(routinesPayload, options = {}) {
         elements: [{ type: "mrkdwn", text: clipText(summary) }],
       });
 
-      const distinctGroups = new Set(ordered.map((entry) => entry.groupKey));
-      const showGroupHeaders = distinctGroups.size > 1 || (distinctGroups.size === 1 && !distinctGroups.has("regular"));
-      let lastGroup = "";
-      slice.forEach((entry, idx) => {
-        if (entry.groupKey !== lastGroup) {
-          blocks.push({ type: "divider" });
-          if (showGroupHeaders) {
-            blocks.push({
-              type: "context",
-              elements: [{ type: "mrkdwn", text: `*${entry.groupLabel}* · ${entry.groupTotal}` }],
-            });
-          }
-          lastGroup = entry.groupKey;
-        } else if (idx > 0) {
-          blocks.push({ type: "divider" });
-        }
-        blocks.push(buildRoutineRowBlock(entry.item, lang, nowMs, timeZone, resolveChannel));
+      slice.forEach((item) => {
+        blocks.push({ type: "divider" });
+        blocks.push(buildRoutineRowBlock(item, lang, nowMs, timeZone, resolveChannel, resolveName));
       });
     }
   }
@@ -543,9 +627,19 @@ export function buildRoutinesHomeView(routinesPayload, options = {}) {
   actionElements.push({
     type: "button",
     action_id: "routines_refresh",
-    text: { type: "plain_text", text: ko ? "새로고침" : "Refresh" },
+    text: { type: "plain_text", text: ko ? "새로 고침" : "Refresh" },
     value: String(page),
   });
+  const rawAsideLink = String(options.asideLink || "").trim();
+  const safeAsideLink = SAFE_ASIDE_LINK_RE.test(rawAsideLink) ? rawAsideLink : "";
+  if (safeAsideLink) {
+    actionElements.push({
+      type: "button",
+      action_id: "routines_open_aside",
+      text: { type: "plain_text", text: ko ? "Aside 열기" : "Open Aside" },
+      url: safeAsideLink,
+    });
+  }
 
   const footer = [
     { type: "divider" },
@@ -585,7 +679,7 @@ export function buildRoutineDetailsModal(rawRoutine, options = {}) {
   if (options.error) {
     return {
       type: "modal",
-      title: { type: "plain_text", text: ko ? "루틴 상세" : "Routine details" },
+      title: { type: "plain_text", text: ko ? "루틴 세부사항" : "Routine details" },
       close: { type: "plain_text", text: ko ? "닫기" : "Close" },
       blocks: [
         {
@@ -599,7 +693,7 @@ export function buildRoutineDetailsModal(rawRoutine, options = {}) {
   if (!routine) {
     return {
       type: "modal",
-      title: { type: "plain_text", text: ko ? "루틴 상세" : "Routine details" },
+      title: { type: "plain_text", text: ko ? "루틴 세부사항" : "Routine details" },
       close: { type: "plain_text", text: ko ? "닫기" : "Close" },
       blocks: [
         {
@@ -610,16 +704,19 @@ export function buildRoutineDetailsModal(rawRoutine, options = {}) {
     };
   }
 
-  const schedule = formatScheduleText(routine, lang, timeZone) || (ko ? "사용자 지정" : "Custom schedule");
+  const oneOff = isOneOffRoutine(routine);
+  const schedule = formatScheduleText(routine, lang, timeZone, nowMs) || (ko ? "사용자 지정" : "Custom schedule");
   const statusLabel = formatRoutineStatus(routine.status, lang);
-  const nextRaw = routine.status === "paused"
-    ? (ko ? "일시 정지" : "Paused")
-    : routine.status === "completed"
-      ? (ko ? "없음" : "None")
-      : (formatNextRunLabel(routine.nextRunAt, lang, nowMs, timeZone) || (ko ? "없음" : "None"));
-  const nextLabel = ko ? nextRaw : nextRaw.replace(/^t/, (c) => c.toUpperCase());
+  const nextLabel = routine.status === "paused" || routine.status === "completed" || !routine.nextRunAt
+    ? (ko ? "예정 없음" : "Not scheduled")
+    : (formatDateClockLabel(routine.nextRunAt, lang, nowMs, timeZone, { capitalize: true }) || (ko ? "예정 없음" : "Not scheduled"));
+  const lastRunStamp = routine.runCount > 0 ? formatEpoch(routine.lastRunAt, lang, timeZone) : "";
+  const lastRunLabel = lastRunStamp
+    ? (isFailedRunStatus(routine.lastRunStatus) ? `${lastRunStamp} · ${ko ? "실패" : "Failed"}` : lastRunStamp)
+    : (ko ? "아직 실행 안 함" : "Not run yet");
   const modelMarkup = formatModelMrkdwn(routine.sessionConfig);
   const channel = formatChannelMarkup(routine, options.resolveChannel);
+  const displayName = resolveDisplayName(routine, options.resolveName);
 
   const fields = [
     {
@@ -630,18 +727,17 @@ export function buildRoutineDetailsModal(rawRoutine, options = {}) {
       type: "mrkdwn",
       text: clipText(`*${ko ? "일정" : "Schedule"}*\n${escapeMrkdwn(schedule)}`, MAX_SECTION_FIELD_CHARS),
     },
-    {
+  ];
+  if (!oneOff) {
+    fields.push({
       type: "mrkdwn",
       text: clipText(`*${ko ? "다음 실행" : "Next run"}*\n${escapeMrkdwn(nextLabel)}`, MAX_SECTION_FIELD_CHARS),
-    },
-  ];
-  if (routine.runCount > 0) {
-    const lastRun = formatEpoch(routine.lastRunAt, lang, timeZone);
-    const runsText = ko
-      ? `총 ${routine.runCount}회${lastRun ? ` · 최근 ${lastRun}` : ""}`
-      : `${routine.runCount} total${lastRun ? ` · Last ${lastRun}` : ""}`;
-    fields.push({ type: "mrkdwn", text: clipText(`*${ko ? "실행" : "Runs"}*\n${escapeMrkdwn(runsText)}`, MAX_SECTION_FIELD_CHARS) });
+    });
   }
+  fields.push({
+    type: "mrkdwn",
+    text: clipText(`*${ko ? "최근 실행" : "Last run"}*\n${escapeMrkdwn(lastRunLabel)}`, MAX_SECTION_FIELD_CHARS),
+  });
   if (channel) {
     fields.push({ type: "mrkdwn", text: clipText(`*${ko ? "채널" : "Channel"}*\n${channel}`, MAX_SECTION_FIELD_CHARS) });
   }
@@ -649,17 +745,21 @@ export function buildRoutineDetailsModal(rawRoutine, options = {}) {
     fields.push({ type: "mrkdwn", text: clipText(`*${ko ? "모델" : "Model"}*\n${modelMarkup}`, MAX_SECTION_FIELD_CHARS) });
   }
 
+  const footerText = ko
+    ? "읽기 전용 · 편집과 일시 정지는 Aside에서 합니다"
+    : "Read-only · Edit or pause in Aside";
+
   const blocks = [
     { type: "section", fields },
     {
       type: "context",
-      elements: [{ type: "mrkdwn", text: ko ? "읽기 전용 · 수정과 일시 정지는 Aside에서 합니다" : "Read-only · Edit or pause in Aside" }],
+      elements: [{ type: "mrkdwn", text: footerText }],
     },
   ];
 
   return {
     type: "modal",
-    title: { type: "plain_text", text: clipPlain(routine.name || routine.id, 24) || (ko ? "루틴 상세" : "Routine details") },
+    title: { type: "plain_text", text: clipPlain(displayName, 24) || (ko ? "루틴 세부사항" : "Routine details") },
     close: { type: "plain_text", text: ko ? "닫기" : "Close" },
     blocks,
   };
@@ -683,8 +783,8 @@ export function buildRoutineHistoryModal(rawRoutine, runs = [], options = {}) {
     };
   }
   const routine = normalizeRoutine(rawRoutine);
-  const schedule = routine ? formatScheduleText(routine, lang, timeZone) : "";
-  const title = routine?.name || routine?.id || (ko ? "루틴" : "Routine");
+  const schedule = routine ? (formatScheduleText(routine, lang, timeZone, options.now) || (ko ? "사용자 지정" : "Custom schedule")) : "";
+  const title = (routine ? resolveDisplayName(routine, options.resolveName) : "") || (ko ? "루틴" : "Routine");
   const list = Array.isArray(runs) ? runs.map(normalizeRun).filter(Boolean) : [];
 
   const blocks = [
@@ -700,7 +800,7 @@ export function buildRoutineHistoryModal(rawRoutine, runs = [], options = {}) {
       type: "section",
       text: {
         type: "mrkdwn",
-        text: ko ? "*실행 기록 없음*\n루틴이 실행되면 여기에 표시됩니다." : "*No runs yet*\nRuns will appear here after this routine fires.",
+        text: ko ? "*실행 기록 없음*\n루틴이 실행되면 여기에 표시됩니다." : "*No runs yet*\nRuns will appear here after this routine runs.",
       },
     });
   } else {
@@ -712,9 +812,10 @@ export function buildRoutineHistoryModal(rawRoutine, runs = [], options = {}) {
     });
     blocks.push({ type: "section", text: { type: "mrkdwn", text: clipText(lines.join("\n")) } });
     const tzLabel = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    const footer = ko
-      ? `최근 ${lines.length}회 실행 · ${tzLabel}`
-      : `Showing latest ${lines.length} ${lines.length === 1 ? "run" : "runs"} · ${tzLabel}`;
+    const totalRuns = Number(routine?.runCount || 0);
+    const footer = totalRuns > lines.length
+      ? (ko ? `최근 ${lines.length}회 (총 ${totalRuns}회) · ${tzLabel}` : `Latest ${lines.length} of ${totalRuns} runs · ${tzLabel}`)
+      : (ko ? `최근 ${lines.length}회 실행 · ${tzLabel}` : `Showing latest ${lines.length} ${lines.length === 1 ? "run" : "runs"} · ${tzLabel}`);
     blocks.push({
       type: "context",
       elements: [{ type: "mrkdwn", text: escapeMrkdwn(footer) }],

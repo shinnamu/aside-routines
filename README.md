@@ -112,7 +112,7 @@ Every valid owner button click follows one consistent delivery path, whether the
 4. Aside's official Slack connection routes the thread reply into the existing or new session. The receiver removes the buttons and temporary mention and records one of three collapsed states (localized for human UI via `ASIDE_ROUTINES_LOCALE` while keeping thread replies in English):
    - **`posted`**: `Selected "<label>" · <local time>` (`ko`: `선택: "<label>" · <현지 시각>`)
    - **`not_sent`** (definite rejection such as `not_in_channel`, `invalid_auth`, `missing_scope`): `Selected "<label>" · <local time> · Not posted to thread` (`ko`: `선택: "<label>" · <현지 시각> · 스레드 게시 실패`)
-   - **`uncertain`** (potentially partial Slack failure such as `internal_error`, `fatal_error`, HTTP 5xx, or post-send network drop; never auto-retried): `Selected "<label>" · <local time> · Check thread` (`ko`: `선택: "<label>" · <현지 시각> · 스레드에서 게시 여부 확인`)
+   - **`uncertain`** (potentially partial Slack failure such as `internal_error`, `fatal_error`, HTTP 5xx, or post-send network drop; never auto-retried): `Selected "<label>" · <local time> · May not have posted, check thread` (`ko`: `선택: "<label>" · <현지 시각> · 스레드에서 게시 여부 확인`)
 
 Replying directly in the thread leaves the root card's buttons untouched (zero reply-watching, zero `Replied` labels, and zero extra prompt injection). If you handled the question in a direct reply, do not click a button afterwards.
 
@@ -176,6 +176,7 @@ For trusted local launchers that need extra observation or App Home sections, im
 - `onSelection(event)`: Observe-only callback fired after delivery and initial `chat.update` (not re-invoked on `cardUpdated: false` card-repair clicks). Receives a frozen snapshot; the receiver catches and logs errors.
 - `homeBlocks(context)`: Optional callback returning extra Block Kit blocks inserted before the App Home footer (bounded within Slack's 100-block limit).
 - `resolveChannel(routine)`: Optional callback customizing how App Home labels a routine's channel in rows and the details modal.
+- `resolveName(routine)`: Optional callback customizing how App Home and modals display a routine's title.
 
 </details>
 

@@ -335,7 +335,7 @@ test("B1 & P0-4: concurrent receivers execute once, prune recovery labels after 
     assert.equal(abandonedRepair.repaired, true);
     assert.equal(abandonedRepair.delivery.status, "uncertain");
     assert.equal(deliveryCalls, 3);
-    assert.match(abandonedRepair.collapsed.blocks.at(-1).elements[0].text, /Check thread/);
+    assert.match(abandonedRepair.collapsed.blocks.at(-1).elements[0].text, /May not have posted, check thread/);
 
     const legacyDir = mkdtempSync(path.join(os.tmpdir(), "aside-routines-legacy-"));
     try {
@@ -689,8 +689,8 @@ test("P0-1 & P0-3: reply escaping preserves quotes, escapes control syntax, clas
     const enStates = [
       [{ status: "posted" }, 'Selected "5개 주문" · <!date^119^{time}|00:01 UTC>'],
       [{ status: "not_sent" }, 'Selected "5개 주문" · <!date^119^{time}|00:01 UTC> · Not posted to thread'],
-      [{ status: "uncertain" }, 'Selected "5개 주문" · <!date^119^{time}|00:01 UTC> · Check thread'],
-      [null, 'Selected "5개 주문" · <!date^119^{time}|00:01 UTC> · Check thread'],
+      [{ status: "uncertain" }, 'Selected "5개 주문" · <!date^119^{time}|00:01 UTC> · May not have posted, check thread'],
+      [null, 'Selected "5개 주문" · <!date^119^{time}|00:01 UTC> · May not have posted, check thread'],
     ];
     for (const [delivery, expected] of enStates) {
       const collapsed = buildCollapsedMessage(makeChoicePayload().message, {

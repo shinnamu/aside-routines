@@ -518,3 +518,175 @@ test("receiver handles App Home open, pagination, modals, and enforces owner che
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("App Home unified list, monthly BYDAY/negative BYMONTHDAY, EN/KO vocabulary, Aside DM link, resolveName, and internal filtering", async () => {
+  const now = new Date("2026-12-23T08:00:00Z");
+
+  assert.equal(
+    formatScheduleText({ rrule: "RRULE:FREQ=MONTHLY;BYDAY=1MO;BYHOUR=9;BYMINUTE=0" }, "en", "UTC", now),
+    "Every month on the first Monday 09:00",
+  );
+  assert.equal(
+    formatScheduleText({ rrule: "RRULE:FREQ=MONTHLY;BYDAY=1MO;BYHOUR=9;BYMINUTE=0" }, "ko", "UTC", now),
+    "매달 첫째 월요일 09:00",
+  );
+  assert.equal(
+    formatScheduleText({ rrule: "RRULE:FREQ=MONTHLY;BYMONTHDAY=-2;BYHOUR=9;BYMINUTE=0" }, "en", "UTC", now),
+    "",
+  );
+  assert.equal(
+    formatScheduleText({ rrule: "RRULE:FREQ=MONTHLY;BYMONTHDAY=-2;BYHOUR=9;BYMINUTE=0" }, "ko", "UTC", now),
+    "",
+  );
+
+  const oneOffDtstart = {
+    id: "rt_once_dt",
+    name: "Card Check · #ops · 1회",
+    status: "paused",
+    rrule: "DTSTART;TZID=UTC:20261226T110000\nRRULE:FREQ=DAILY;COUNT=1",
+    nextRunAt: null,
+    runCount: 0,
+  };
+  assert.equal(formatScheduleText(oneOffDtstart, "en", "UTC", now), "Dec 26 11:00");
+  assert.equal(formatScheduleText(oneOffDtstart, "ko", "UTC", now), "12/26(토) 11:00");
+
+  const payload = {
+    ok: true,
+    measuredAt: "09:00",
+    routines: [
+      {
+        id: "rt_daily",
+        name: "Daily Sync · #ops · 10:00",
+        status: "active",
+        rrule: "RRULE:FREQ=DAILY;BYHOUR=10;BYMINUTE=0",
+        nextRunAt: "2026-12-23T10:00:00Z",
+        runCount: 340,
+        lastRunAt: "2026-12-22T10:00:00Z",
+        lastRunStatus: "errored",
+      },
+      {
+        id: "rt_multi",
+        name: "Multi Check",
+        status: "active",
+        rrule: "RRULE:FREQ=DAILY;BYHOUR=3,13,22;BYMINUTE=0",
+        nextRunAt: "2026-12-23T13:00:00Z",
+        runCount: 0,
+      },
+      {
+        id: "rt_once_active",
+        name: "Launch Review",
+        status: "active",
+        rrule: "DTSTART:20261226T110000Z\nRRULE:FREQ=DAILY;COUNT=1",
+        nextRunAt: "2026-12-26T11:00:00Z",
+        runCount: 0,
+      },
+      oneOffDtstart,
+    ],
+  };
+
+  const resolveName = (r) => String(r.name || "").split(" · ")[0];
+  const enHome = buildRoutinesHomeView(payload, {
+    locale: "en",
+    now,
+    timeZone: "UTC",
+    resolveName,
+    asideLink: "slack://user?team=TTEAM0001&id=UBOTASIDE1",
+  });
+  const enJson = JSON.stringify(enHome);
+  assert.equal(enJson.includes("Recurring"), false);
+  assert.equal(enJson.includes("One-off"), false);
+  assert.match(enJson, /\*Daily Sync\*\\nEvery day 10:00 · Next today · Last run failed/);
+  assert.match(enJson, /\*Multi Check\*\\nEvery day 03:00, 13:00, 22:00 · Next today 13:00/);
+  assert.match(enJson, /\*Launch Review\*\\nDec 26 11:00/);
+  assert.match(enJson, /\*Card Check\*\\nDec 26 11:00 · Paused/);
+  const enActions = enHome.blocks.find((b) => b.block_id === "routines_home_actions");
+  const enOpenAside = enActions.elements.find((e) => e.action_id === "routines_open_aside");
+  assert.equal(enOpenAside?.text?.text, "Open Aside");
+  assert.equal(enOpenAside?.url, "slack://user?team=TTEAM0001&id=UBOTASIDE1");
+
+  const koHome = buildRoutinesHomeView(payload, {
+    locale: "ko",
+    now,
+    timeZone: "UTC",
+    resolveName,
+    asideLink: "javascript:alert(1)",
+  });
+  const koJson = JSON.stringify(koHome);
+  assert.match(koJson, /\*Daily Sync\*\\n매일 10:00 · 다음은 오늘 · 최근 실행 실패/);
+  assert.match(koJson, /\*Launch Review\*\\n12\/26\(토\) 11:00/);
+  assert.match(koJson, /\*Card Check\*\\n12\/26\(토\) 11:00 · 일시 정지됨/);
+  assert.match(koJson, /세부사항/);
+  assert.match(koJson, /새로 고침/);
+  assert.equal(koJson.includes("javascript:"), false);
+  assert.equal(koJson.includes("routines_open_aside"), false);
+
+  const enDetail = buildRoutineDetailsModal(payload.routines[0], {
+    locale: "en",
+    now,
+    timeZone: "UTC",
+    resolveName,
+  });
+  const enDetailJson = JSON.stringify(enDetail);
+  assert.equal(enDetail.title.text, "Daily Sync");
+  assert.match(enDetailJson, /\*Last run\*\\nDec 22, 10:00 · Failed/);
+  assert.match(enDetailJson, /Read-only · Edit or pause in Aside/);
+
+  const koDetail = buildRoutineDetailsModal(payload.routines[0], {
+    locale: "ko",
+    now,
+    timeZone: "UTC",
+    resolveName,
+  });
+  const koDetailJson = JSON.stringify(koDetail);
+  assert.match(koDetailJson, /\*다음 실행\*\\n오늘 10:00/);
+  assert.equal(koDetailJson.includes("다음 오늘"), false);
+  assert.match(koDetailJson, /편집과 일시 정지는 Aside에서 합니다/);
+
+  const oneOffModal = buildRoutineDetailsModal(payload.routines[2], { locale: "en", now, timeZone: "UTC" });
+  const oneOffModalJson = JSON.stringify(oneOffModal);
+  assert.equal(oneOffModalJson.includes("*Next run*"), false);
+  assert.match(oneOffModalJson, /\*Last run\*\\nNot run yet/);
+
+  const pausedModal = buildRoutineDetailsModal(
+    { id: "rt_p", name: "Paused Daily", status: "paused", rrule: "RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0", nextRunAt: null, runCount: 0 },
+    { locale: "ko", now, timeZone: "UTC" },
+  );
+  assert.match(JSON.stringify(pausedModal), /\*상태\*\\n일시 정지됨/);
+  assert.match(JSON.stringify(pausedModal), /\*다음 실행\*\\n예정 없음/);
+  assert.match(JSON.stringify(pausedModal), /\*최근 실행\*\\n아직 실행 안 함/);
+
+  const koHistory = buildRoutineHistoryModal(
+    payload.routines[0],
+    [
+      { id: "r1", status: "aborted", createdAt: 1766400000, updatedAt: 1766400020 },
+      { id: "r2", status: "suspended", createdAt: 1766390000, updatedAt: 1766390010 },
+      { id: "r3", status: "idle", createdAt: 1766380000, updatedAt: 1766380060 },
+    ],
+    { locale: "ko", timeZone: "UTC", resolveName },
+  );
+  const koHistoryJson = JSON.stringify(koHistory);
+  assert.match(koHistoryJson, /중단됨/);
+  assert.match(koHistoryJson, /확인 필요/);
+  assert.match(koHistoryJson, /완료됨/);
+  assert.match(koHistoryJson, /최근 3회 \(총 340회\)/);
+
+  const enEmptyHistory = buildRoutineHistoryModal(payload.routines[1], [], { locale: "en", timeZone: "UTC" });
+  assert.match(JSON.stringify(enEmptyHistory), /after this routine runs\./);
+
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "aside-routines-internal-"));
+  try {
+    const dbPath = path.join(tmpDir, "state.db");
+    await execFixtureSql(
+      dbPath,
+      `CREATE TABLE routines (id TEXT PRIMARY KEY, type TEXT, name TEXT NOT NULL, status TEXT NOT NULL, rrule TEXT, next_run_at TEXT, session_config TEXT, channel_id TEXT, deleted_at TEXT);
+       CREATE TABLE sessions (id TEXT PRIMARY KEY, routine_id TEXT, status TEXT, created_at INTEGER, updated_at INTEGER);
+       INSERT INTO routines VALUES ('rt_vis', 'standalone', 'Visible', 'active', 'RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0', '2026-12-23T09:00:00Z', NULL, NULL, NULL);
+       INSERT INTO routines VALUES ('rt_int', 'internal', 'Internal', 'active', 'RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0', '2026-12-23T09:00:00Z', NULL, NULL, NULL);`,
+    );
+    const res = await readRoutines(dbPath, { now, timeZone: "UTC" });
+    assert.equal(res.ok, true);
+    assert.deepEqual(res.routines.map((r) => r.id), ["rt_vis"]);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -112,7 +112,7 @@ Windows에서는 작업 스케줄러에 환경 변수를 불러와 `node C:\path
 4. Aside 공식 Slack 연결이 그 답글을 받아 기존 또는 새 세션을 이어갑니다. 수신기는 버튼과 임시 멘션을 거두고 3가지 상태 중 하나를 남깁니다(`ASIDE_ROUTINES_LOCALE`은 사람용 UI에만 쓰며 스레드 답글은 영어 고정):
    - **`posted`**: `선택: "<label>" · <현지 시각>` (`en`: `Selected "<label>" · <local time>`)
    - **`not_sent`** (`not_in_channel`, `invalid_auth`, `missing_scope` 등 확정 거절): `선택: "<label>" · <현지 시각> · 스레드 게시 실패` (`en`: `Selected "<label>" · <local time> · Not posted to thread`)
-   - **`uncertain`** (`internal_error`, `fatal_error`, HTTP 5xx, 전송 후 응답 유실 등 일부 성공 가능 오류, 자동 재전송 금지): `선택: "<label>" · <현지 시각> · 스레드에서 게시 여부 확인` (`en`: `Selected "<label>" · <local time> · Check thread`)
+   - **`uncertain`** (`internal_error`, `fatal_error`, HTTP 5xx, 전송 후 응답 유실 등 일부 성공 가능 오류, 자동 재전송 금지): `선택: "<label>" · <현지 시각> · 스레드에서 게시 여부 확인` (`en`: `Selected "<label>" · <local time> · May not have posted, check thread`)
 
 스레드에 직접 답글을 달아도 원글 버튼은 그대로 남습니다(답글 감시·`Replied` 표시·추가 프롬프트 주입 없음). 직접 답글로 먼저 처리했다면 뒤늦게 버튼을 다시 누르지 마세요.
 
@@ -176,6 +176,7 @@ CLI(`aside-routines serve`)는 외부 셸 훅(`ON_ACTION_CMD`) 없이 순수 공
 - `onSelection(event)`: 전달과 최초 원글 갱신 뒤 호출되는 관찰 전용 콜백(`cardUpdated: false` 원글 복구 클릭에서는 재호출 안 함). 동결된 스냅샷을 전달하며 예외가 나도 수신기 동작에 영향을 주지 않습니다.
 - `homeBlocks(context)`: App Home 푸터 앞에 추가할 Block Kit 블록 배열(100블록 한도 내 결합).
 - `resolveChannel(routine)`: App Home 행과 상세 모달의 채널 표기 커스텀 콜백.
+- `resolveName(routine)`: App Home과 모달의 루틴 제목 표기 커스텀 콜백.
 
 </details>
 

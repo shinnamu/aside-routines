@@ -11,7 +11,7 @@ import {
 import { createClickStore, deliverSelection } from "./deliver.mjs";
 import { buildRoutineDetailsModal, buildRoutineHistoryModal, buildRoutinesHomeView } from "./home.mjs";
 import { api, connectSocketMode, errorLine, scrubSecrets, verifyAuthIdentity } from "./slack.mjs";
-import { readRoutineById, readRoutineRuns, readRoutines } from "./store.mjs";
+import { readRoutineById, readRoutineRuns, readRoutines, readSlackChannelPolicy } from "./store.mjs";
 
 const DEFAULT_UPDATE_RETRY_DELAYS_MS = [150, 400];
 const NON_RETRYABLE_UPDATE_ERRORS = new Set([
@@ -101,12 +101,15 @@ export function createReceiver(config, extensions = {}) {
   const nowFn = extensions.nowFn || (() => new Date());
   const readRoutinesFn = extensions.readRoutinesFn || ((dbPath, opts) => readRoutines(dbPath, opts));
   const readRoutineByIdFn = extensions.readRoutineByIdFn || ((id, dbPath) => readRoutineById(id, dbPath));
-  const readRoutineRunsFn = extensions.readRoutineRunsFn || ((id, dbPath) => readRoutineRuns(id, dbPath));
+  const readRoutineRunsFn = extensions.readRoutineRunsFn || ((id, dbPath, opts) => readRoutineRuns(id, dbPath, opts));
+  const readChannelPolicyFn = extensions.readChannelPolicyFn || ((dbPath) => readSlackChannelPolicy(dbPath));
   const deliverFn = extensions.deliverFn || deliverSelection;
   const clickStore = extensions.clickStore || createClickStore({ stateDir: config.stateDir || "" });
   const onSelection = typeof extensions.onSelection === "function" ? extensions.onSelection : null;
   const homeBlocks = typeof extensions.homeBlocks === "function" ? extensions.homeBlocks : null;
   const resolveChannel = typeof extensions.resolveChannel === "function" ? extensions.resolveChannel : undefined;
+  const resolveName = typeof extensions.resolveName === "function" ? extensions.resolveName : undefined;
+  const resolveAsideLink = typeof extensions.resolveAsideLink === "function" ? extensions.resolveAsideLink : null;
   const retryDelays = Array.isArray(extensions.updateRetryDelaysMs)
     ? extensions.updateRetryDelaysMs
     : DEFAULT_UPDATE_RETRY_DELAYS_MS;
@@ -169,7 +172,28 @@ export function createReceiver(config, extensions = {}) {
     return { ok: false, response: lastResponse, attempts: attemptsUsed };
   }
 
-  async function publishHome(userId, page = 1) {
+  async function resolveHomeAsideLink(teamId) {
+    if (resolveAsideLink) {
+      try {
+        return String((await resolveAsideLink({ teamId })) ?? "").trim();
+      } catch {
+        return "";
+      }
+    }
+    let asideBotId = isSlackUserId(config.asideSlackBotId) ? String(config.asideSlackBotId).trim() : "";
+    if (!asideBotId && config.stateDbPath) {
+      try {
+        const policy = await readChannelPolicyFn(config.stateDbPath);
+        if (isSlackUserId(policy?.botUserId)) asideBotId = String(policy.botUserId).trim();
+      } catch {}
+    }
+    if (/^[TE][A-Z0-9]+$/.test(teamId) && asideBotId) {
+      return `slack://user?team=${teamId}&id=${asideBotId}`;
+    }
+    return "";
+  }
+
+  async function publishHome(userId, page = 1, incomingTeamId = "") {
     if (!isOwner(userId, config.ownerId)) {
       logFn("ignore", "publishHome unauthorized");
       return { ok: false, ignored: true, reason: "unauthorized" };
@@ -194,6 +218,7 @@ export function createReceiver(config, extensions = {}) {
         logFn("error", `homeBlocks ${errorLine(error)}`);
       }
     }
+    const asideLink = await resolveHomeAsideLink(verifiedTeamId || incomingTeamId);
     const view = buildRoutinesHomeView(payload, {
       locale: config.locale,
       now,
@@ -202,6 +227,8 @@ export function createReceiver(config, extensions = {}) {
       pageSize: extensions.pageSize,
       extraBlocks,
       resolveChannel,
+      resolveName,
+      asideLink,
     });
     const res = await apiFn("views.publish", config.botToken, { user_id: userId, view });
     logFn("home", res?.ok ? `published page=${page}` : `views.publish ${errorLine(res?.error || "failed")}`);
@@ -222,7 +249,7 @@ export function createReceiver(config, extensions = {}) {
     if (event?.tab !== "home") {
       return { ok: false, ignored: true, reason: "non_home_tab" };
     }
-    return publishHome(user, 1);
+    return publishHome(user, 1, incomingTeam);
   }
 
   async function handleRoutineMenu(payload, action) {
@@ -242,7 +269,7 @@ export function createReceiver(config, extensions = {}) {
     try {
       routine = await readRoutineByIdFn(routineId, config.stateDbPath);
       if (kind === "history") {
-        runs = await readRoutineRunsFn(routineId, config.stateDbPath);
+        runs = await readRoutineRunsFn(routineId, config.stateDbPath, { limit: 15 });
       }
     } catch (error) {
       dbError = { code: error?.code || "db_unreadable" };
@@ -252,6 +279,7 @@ export function createReceiver(config, extensions = {}) {
       now: nowFn(),
       timeZone: config.timeZone,
       resolveChannel,
+      resolveName,
       ...(dbError ? { error: dbError } : {}),
     };
     const view = kind === "history"
@@ -448,9 +476,12 @@ export function createReceiver(config, extensions = {}) {
     }
     for (const action of actions) {
       const actionId = String(action?.action_id || "");
+      if (actionId === "routines_open_aside") {
+        return { ok: true, ignored: true, reason: "open_link" };
+      }
       if (actionId === "routines_refresh" || actionId === "routines_page_prev" || actionId === "routines_page_next") {
         const page = Math.max(1, Math.floor(Number(action?.value || 1) || 1));
-        return publishHome(user, page);
+        return publishHome(user, page, payloadTeamId(payload));
       }
       if (actionId === "routine_menu") {
         return handleRoutineMenu(payload, action);

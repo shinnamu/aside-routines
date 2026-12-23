@@ -10,6 +10,15 @@ export const ROUTINE_SQL_QUERIES = Object.freeze({
     "(SELECT MAX(s.created_at) FROM sessions s WHERE s.routine_id = r.id) AS last_run_at, " +
     "(SELECT s.status FROM sessions s WHERE s.routine_id = r.id ORDER BY s.created_at DESC LIMIT 1) AS last_run_status " +
     "FROM routines r " +
+    "WHERE r.deleted_at IS NULL AND r.status IN ('active', 'paused') AND (r.type IS NULL OR r.type != 'internal') " +
+    "ORDER BY CASE r.status WHEN 'active' THEN 0 ELSE 1 END, " +
+    "CASE WHEN r.next_run_at IS NULL THEN 1 ELSE 0 END, r.next_run_at ASC, r.id ASC",
+  listLegacy:
+    "SELECT r.id, r.name, r.status, r.rrule, r.next_run_at, r.channel_id, " +
+    "(SELECT COUNT(*) FROM sessions s WHERE s.routine_id = r.id) AS run_count, " +
+    "(SELECT MAX(s.created_at) FROM sessions s WHERE s.routine_id = r.id) AS last_run_at, " +
+    "(SELECT s.status FROM sessions s WHERE s.routine_id = r.id ORDER BY s.created_at DESC LIMIT 1) AS last_run_status " +
+    "FROM routines r " +
     "WHERE r.deleted_at IS NULL AND r.status IN ('active', 'paused') " +
     "ORDER BY CASE r.status WHEN 'active' THEN 0 ELSE 1 END, " +
     "CASE WHEN r.next_run_at IS NULL THEN 1 ELSE 0 END, r.next_run_at ASC, r.id ASC",
@@ -205,7 +214,12 @@ export async function readRoutines(dbPath, options = {}) {
     };
   }
   try {
-    const rows = await queryReadOnlySqlite(resolved, ROUTINE_SQL_QUERIES.list, [], options);
+    let rows;
+    try {
+      rows = await queryReadOnlySqlite(resolved, ROUTINE_SQL_QUERIES.list, [], options);
+    } catch {
+      rows = await queryReadOnlySqlite(resolved, ROUTINE_SQL_QUERIES.listLegacy, [], options);
+    }
     const routines = rows.map(normalizeRoutine).filter(Boolean);
     return {
       ok: true,

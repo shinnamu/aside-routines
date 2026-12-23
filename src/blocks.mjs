@@ -103,7 +103,7 @@ function statusSuffix(delivery, locale = "en") {
   const status = String(delivery?.status || "").trim();
   if (status === "posted" || status === "queued") return "";
   if (status === "not_sent") return ko ? " · 스레드 게시 실패" : " · Not posted to thread";
-  return ko ? " · 스레드에서 게시 여부 확인" : " · Check thread";
+  return ko ? " · 스레드에서 게시 여부 확인" : " · May not have posted, check thread";
 }
 
 export function formatSelectedContext(label, { now = new Date(), delivery = null, locale = "en" } = {}) {
