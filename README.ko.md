@@ -2,13 +2,13 @@
 
 # aside-routines
 
-**aside-routines**는 Aside Browser 예약 루틴을 위한 비공식 Slack 앱입니다. 이미 쓰는 Slack 채널에서 루틴 보고를 폰 한 화면 크기로 줄이고, 버튼 한 번으로 같은 스레드에 답글을 남기며, Slack App Home에 읽기 전용 루틴 목록을 보여줍니다.
+**aside-routines**는 Aside Browser 예약 루틴을 위한 비공식 Slack 앱입니다. 쓰던 Slack 채널에서 루틴 보고를 폰 한 화면 크기로 줄이고, 버튼 한 번으로 같은 스레드에 답글을 남기며, Slack App Home에 읽기 전용 루틴 목록을 보여줍니다. 루틴이 `aside-routines post`로 보낸 보고만 카드가 되며, 기존 루틴의 보고를 자동으로 바꾸지는 않습니다.
 
 > **원래 문제:** 예약 루틴이 긴 본문을 채널에 그대로 쏟아내서, 폰에서는 핵심 결정이 스크롤에 묻히고 같은 답장을 매번 손으로 쳤습니다.
 >
-> **다시 묻기:** 폰 화면 한 장에 들어오는 루틴 카드는 어떤 모양이어야 하고, 버튼은 정확히 무슨 일만 해야 할까?
+> **다시 규정한 문제:** 폰 화면 한 장에 들어오는 루틴 카드는 어떤 모양이어야 하고, 버튼은 무슨 일만 해야 할까?
 >
-> **결과:** 짧은 채널 카드의 버튼을 누르면 본인 이름으로 같은 스레드에 답글 1건을 남기고 버튼이 시각 기록으로 접혀, 이후 세션 처리는 Aside 공식 Slack 연결이 이어받습니다.
+> **결과:** 짧은 채널 카드의 버튼을 누르면 본인 이름으로 같은 스레드에 답글 1건을 남기고 버튼 자리에 시각 기록 한 줄을 남기며, 이후 세션은 Aside 공식 Slack 연결이 이어갑니다.
 
 ```text
 report    원글 450자 이하 + 버튼 2~5개  (자세한 내용은 ===THREAD===로 분리)
@@ -16,7 +16,7 @@ click     소유자 탭 -> 같은 스레드에 사용자 답글 1건 -> 버튼 �
 home      로컬 state.db 기반 읽기 전용 1:1 루틴 목록 (프롬프트 비조회)
 ```
 
-Aside의 공식 제품이 아닌 개인 프로젝트입니다. macOS, Linux, Windows(Node.js 20+, 플래그 없는 내장 `node:sqlite`용 Node.js 22.13+ 권장)에서 런타임 의존성 0, 빌드 단계 0, 클라우드 중계 없이 로컬로 실행합니다.
+Aside의 공식 제품이 아닌 개인 프로젝트입니다. macOS, Linux, Windows(Node.js 20+, 플래그 없는 내장 `node:sqlite`용 Node.js 22.13+ 권장)에서 런타임 의존성 0, 빌드 단계 0, 클라우드 중계 없이 로컬로 실행합니다. 실제 Windows 기기에서는 아직 확인하지 못했습니다.
 
 ## 지원 표면
 
@@ -26,7 +26,7 @@ Aside의 공식 제품이 아닌 개인 프로젝트입니다. macOS, Linux, Win
 
 ## Aside 공식 기능과의 역할 경계
 
-Aside 본체에는 이미 공식 관리 화면(`Settings > Routines`의 루틴 생성·수정·일시 정지·즉시 실행, `Agent Overview`의 예약 실행 묶음)이 있습니다. `aside-routines`는 이를 대체하지 않고 Slack 안에서 필요한 세 가지 역할만 맡습니다.
+Aside 본체에는 공식 관리 화면(`Settings > Routines`의 루틴 생성·수정·일시 정지·즉시 실행, `Agent Overview`의 예약 실행 묶음)이 있습니다. `aside-routines`는 이를 대체하지 않고 Slack 안에서 필요한 세 가지 역할만 맡습니다.
 
 1. **폰 한 화면 기준의 채널 보고**: 원글 450자 안전 상한(자동 분할 없음), 첫 줄 결론이나 질문, 근거·목록은 `===THREAD===`로 스레드 분리, 버튼 2~5개.
 2. **소유자 잠금 단일 경로 버튼 클릭**: 검증된 워크스페이스의 `SLACK_OWNER_ID`가 허용된 채널에서 누른 첫 클릭만 받습니다. `SLACK_USER_TOKEN`으로 같은 `thread_ts`에 스레드 답글 1건을 게시하고 버튼과 임시 멘션을 거둔 뒤 결과를 기록합니다.
@@ -34,7 +34,7 @@ Aside 본체에는 이미 공식 관리 화면(`Settings > Routines`의 루틴 �
 
 ## 빠른 시작
 
-Aside가 설치된 기기에 Node.js 20 이상이 필요합니다(Node.js 22.13+는 플래그 없이 내장 `node:sqlite`를 써서 특히 Windows에서 권장되며, Node.js 20~22.12는 외부 `sqlite3 -readonly -json`으로 자동 폴백합니다).
+Aside가 설치된 기기에 Node.js 20 이상이 필요합니다(Node.js 22.13+는 플래그 없이 내장 `node:sqlite`를 써서 Windows에서 권장하며, Node.js 20~22.12는 외부 `sqlite3 -readonly -json`으로 자동 폴백합니다).
 
 ### 방법 A: 앱 만들고 Aside에게 설정 맡기기
 
@@ -48,7 +48,8 @@ https://github.com/shinnamu/aside-routines 저장소를 로컬에 설치하고 �
 1. 저장소를 클론하고 .env.example을 바탕으로 로컬 .env를 만들어 줘(SLACK_BOT_TOKEN, SLACK_APP_TOKEN, SLACK_USER_TOKEN, SLACK_OWNER_ID는 내게 묻거나 OS 키체인에 저장).
 2. `node bin/aside-routines check`를 실행해 빠지거나 어긋난 설정을 고쳐 줘.
 3. 이 OS에 맞게 `node bin/aside-routines serve` 백그라운드 자동 시작을 설정해 줘(macOS launchd, Linux systemd 사용자 서비스, Windows 작업 스케줄러).
-4. `--dry-run` 보고로 확인하고, 실제 버튼 클릭 테스트와 깔끔한 제거 방법까지 알려 줘.
+4. 내가 고른 루틴이 `node bin/aside-routines post`로 보고를 보내도록 바꿔 줘.
+5. `--dry-run` 보고로 확인하고, 실제 버튼 클릭 테스트와 깔끔한 제거 방법까지 알려 줘.
 ```
 
 <details>
@@ -70,7 +71,7 @@ node bin/aside-routines manifest --name "my-routines" --display-name "Routines"
 
 - `SLACK_APP_TOKEN`(`xapp-...`, `connections:write`): 로컬 Socket Mode 연결.
 - `SLACK_BOT_TOKEN`(`xoxb-...`, 봇 `chat:write`): 루틴 보고 게시, 원글 접기 갱신, App Home 발행.
-- `SLACK_USER_TOKEN`(`xoxp-...`, 사용자 `chat:write`): 버튼 클릭 시 소유자 본인 이름으로 같은 스레드에 답글 1건을 게시해 Aside 공식 Slack 연결이 세션을 이어받게 합니다. 접근 가능한 채널에 본인 이름으로 쓸 수 있는 권한이므로 토큰은 로컬(키체인·비공개 `.env`)에만 보관하고, 필요 없으면 Slack 앱 설정 **OAuth & Permissions**에서 언제든 철회할 수 있습니다.
+- `SLACK_USER_TOKEN`(`xoxp-...`, 사용자 `chat:write`): 버튼 클릭 시 소유자 본인 이름으로 같은 스레드에 답글 1건을 게시해 Aside 공식 Slack 연결이 세션을 이어가게 합니다. 접근 가능한 채널에 본인 이름으로 쓸 수 있는 권한이므로 토큰은 로컬(키체인·비공개 `.env`)에만 보관하고, 필요 없으면 Slack 앱 설정 **OAuth & Permissions**에서 언제든 철회할 수 있습니다.
 - `SLACK_OWNER_ID`: 소유자 Slack 사용자 ID(`U...` 또는 `W...`). `check`와 `serve`가 `auth.test`로 `SLACK_USER_TOKEN` 소유자와 워크스페이스 일치를 검증합니다.
 
 `.env`를 불러온 뒤 `check`와 `serve`를 실행합니다.
@@ -108,12 +109,12 @@ Windows에서는 작업 스케줄러에 환경 변수를 불러와 `node C:\path
 1. 수신기가 `payload.message.blocks`와 버튼 라벨을 대조하고 소유자 ID, 워크스페이스 `team.id`, 채널 종류(DM·그룹 DM 거부)를 검증합니다.
 2. `SLACK_USER_TOKEN`으로 같은 `channel`과 `thread_ts`에 영어 고정 형식의 스레드 답글 1건을 게시합니다: `[button] Selected "<label>"` (따옴표는 유지하고 `&`, `<`, `>`만 이스케이프해 `<!here>`·멘션 주입을 차단합니다).
 3. 읽기 전용 `state.db`의 `channel_connections`·`channel_policies`(없을 때 `ASIDE_SLACK_BOT_ID` 폴백)를 확인해 `group.requireMention`이 `false`가 아니고 Aside 봇 ID가 있으면 `<@ASIDE_BOT_ID>`를 앞에 붙입니다.
-4. Aside 공식 Slack 연결이 그 답글을 받아 기존 또는 새 세션을 이어갑니다. 수신기는 버튼과 임시 멘션을 거두고 3가지 상태 중 하나를 남깁니다(`ASIDE_ROUTINES_LOCALE`은 사람용 UI에만 적용되고 스레드 답글은 영어 고정):
+4. Aside 공식 Slack 연결이 그 답글을 받아 기존 또는 새 세션을 이어갑니다. 수신기는 버튼과 임시 멘션을 거두고 3가지 상태 중 하나를 남깁니다(`ASIDE_ROUTINES_LOCALE`은 사람용 UI에만 쓰며 스레드 답글은 영어 고정):
    - **`posted`**: `선택: "<label>" · <현지 시각>` (`en`: `Selected "<label>" · <local time>`)
    - **`not_sent`** (`not_in_channel`, `invalid_auth`, `missing_scope` 등 확정 거절): `선택: "<label>" · <현지 시각> · 스레드 게시 실패` (`en`: `Selected "<label>" · <local time> · Not posted to thread`)
    - **`uncertain`** (`internal_error`, `fatal_error`, HTTP 5xx, 전송 후 응답 유실 등 일부 성공 가능 오류, 자동 재전송 금지): `선택: "<label>" · <현지 시각> · 스레드에서 게시 여부 확인` (`en`: `Selected "<label>" · <local time> · Check thread`)
 
-스레드에 직접 답글을 달아도 원글 버튼은 그대로 유지됩니다(답글 감시·`Replied` 표시·추가 프롬프트 주입 없음). 이미 직접 답글로 처리했다면 뒤늦게 버튼을 다시 누르지 마세요.
+스레드에 직접 답글을 달아도 원글 버튼은 그대로 남습니다(답글 감시·`Replied` 표시·추가 프롬프트 주입 없음). 직접 답글로 먼저 처리했다면 뒤늦게 버튼을 다시 누르지 마세요.
 
 ## 안전 기본값
 
@@ -135,7 +136,7 @@ Windows에서는 작업 스케줄러에 환경 변수를 불러와 `node C:\path
 <details>
 <summary>보고 게시와 편집 규격</summary>
 
-`post`에 표준 입력이나 `--body`로 본문을 넘깁니다(`--dry-run`은 `SLACK_BOT_TOKEN` 없이 블록과 모바일 높이 추정치를 확인합니다). 일반 번호 목록은 `--buttons <spec>`, `--buttons auto`, `--auto-buttons`를 주지 않으면 텍스트로 유지됩니다. `--thread <ts>`는 기존 스레드에 바로 게시합니다(원글 450자 대신 답글 12,000자 한도 적용).
+`post`에 표준 입력이나 `--body`로 본문을 넘깁니다(`--dry-run`은 `SLACK_BOT_TOKEN` 없이 블록과 모바일 높이 추정치를 확인합니다). 일반 번호 목록은 `--buttons <spec>`, `--buttons auto`, `--auto-buttons`를 주지 않으면 텍스트로 남습니다. `--thread <ts>`는 기존 스레드에 바로 게시합니다(원글 450자 대신 답글 12,000자 한도 적용).
 
 macOS / Linux:
 

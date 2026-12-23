@@ -2,13 +2,13 @@
 
 # aside-routines
 
-**aside-routines** is an unofficial Slack app for Aside Browser routines. It keeps scheduled reports concise inside the Slack channels you already use, lets you tap a button to reply in-thread, and exposes a read-only routine list in Slack App Home.
+**aside-routines** is an unofficial Slack app for Aside Browser routines. It keeps scheduled reports concise inside your Slack channels, lets you tap a button to reply in-thread, and exposes a read-only routine list in Slack App Home. Only reports a routine sends through `aside-routines post` become cards; it does not convert existing routine output automatically.
 
-> **Original problem:** Scheduled routines dumped long walls of text into Slack. On a phone, I scrolled past the actual decision and typed the same reply by hand.
+> **Original problem:** Scheduled routines dumped long walls of text into Slack. On a phone, I scrolled past the decision and typed the same reply by hand.
 >
-> **Redefined:** What should a routine card look like on a phone screen, and what should tapping a button actually do?
+> **Redefined:** What should a routine card look like on a phone screen, and what should tapping a button do?
 >
-> **Result:** A short channel card whose buttons post one reply in your name into the same thread, then collapse into a timestamped record so Aside's official Slack connection takes over.
+> **Result:** A short channel card whose buttons post one reply in your name into the same thread, then leave a timestamped record in place of the buttons so Aside's official Slack connection takes over.
 
 ```text
 report    root <= 450 chars + 2-5 buttons  (details moved to ===THREAD===)
@@ -16,7 +16,7 @@ click     owner tap -> 1 user-token reply in same thread -> buttons collapse + t
 home      read-only 1:1 routine list from local state.db (zero prompt access)
 ```
 
-This is an unofficial project, not an Aside product. It runs locally on macOS, Linux, and Windows (Node.js 20+; Node.js 22.13+ recommended for built-in `node:sqlite` without flags) with zero runtime dependencies, zero build step, and no cloud relay.
+This is an unofficial project, not an Aside product. It runs locally on macOS, Linux, and Windows (Node.js 20+; Node.js 22.13+ recommended for built-in `node:sqlite` without flags) with zero runtime dependencies, zero build step, and no cloud relay. Not yet tested on Windows.
 
 ## Surface
 
@@ -26,7 +26,7 @@ This is an unofficial project, not an Aside product. It runs locally on macOS, L
 
 ## Role Boundary With Aside
 
-Aside already ships native management surfaces (`Settings > Routines` for creating, editing, pausing, resuming, and running routines; `Agent Overview` for grouped scheduled runs). `aside-routines` does not replace them. It focuses on three narrow jobs inside Slack:
+Aside ships native management surfaces (`Settings > Routines` for creating, editing, pausing, resuming, and running routines; `Agent Overview` for grouped scheduled runs). `aside-routines` does not replace them. It focuses on three narrow jobs inside Slack:
 
 1. **Phone-sized channel reports**: 450-character root budget (no auto-splitting), first-line conclusion or question, details split into thread replies via `===THREAD===`, and 2 to 5 concise buttons.
 2. **Owner-locked single-path button clicks**: Only `SLACK_OWNER_ID` in the verified workspace can trigger a click in supported channels. The first valid click posts 1 Slack thread reply via `SLACK_USER_TOKEN` into the same `thread_ts`, removes buttons and temporary mentions, and records the result.
@@ -34,7 +34,7 @@ Aside already ships native management surfaces (`Settings > Routines` for creati
 
 ## Quick Start
 
-Requires Node.js 20+ on the machine where Aside runs (Node.js 22.13+ uses built-in `node:sqlite` without flags, recommended especially on Windows; Node.js 20 to 22.12 falls back to external `sqlite3 -readonly -json`).
+Requires Node.js 20+ on the machine where Aside runs (Node.js 22.13+ uses built-in `node:sqlite` without flags, recommended on Windows; Node.js 20 to 22.12 falls back to external `sqlite3 -readonly -json`).
 
 ### Option A: Create the app and let Aside configure it
 
@@ -48,7 +48,8 @@ Install and set up https://github.com/shinnamu/aside-routines locally:
 1. Clone the repo and create a local .env from .env.example (ask me for SLACK_BOT_TOKEN, SLACK_APP_TOKEN, SLACK_USER_TOKEN, and SLACK_OWNER_ID, or store them in my OS keychain).
 2. Run `node bin/aside-routines check` and fix any missing or mismatched settings.
 3. Configure background auto-start for `node bin/aside-routines serve` on this OS (launchd on macOS, systemd user service on Linux, or Task Scheduler on Windows).
-4. Verify with a `--dry-run` report and show me how to test a live button click and uninstall cleanly.
+4. Update the routines I pick so they post their reports through `node bin/aside-routines post`.
+5. Verify with a `--dry-run` report and show me how to test a live button click and uninstall cleanly.
 ```
 
 <details>
@@ -107,13 +108,13 @@ Every valid owner button click follows one consistent delivery path, whether the
 
 1. The receiver verifies the clicked button against `payload.message.blocks` and checks owner identity, workspace `team.id`, and channel type (rejecting DMs and group DMs).
 2. It posts **1 Slack thread reply** via `SLACK_USER_TOKEN` to the same `channel` and `thread_ts` using a fixed English machine-facing line: `[button] Selected "<label>"` (preserving quotes and escaping only `&`, `<`, `>` so labels cannot inject `<!here>` or mentions).
-3. It reads `channel_connections` and `channel_policies` from read-only `state.db` (falling back to `ASIDE_SLACK_BOT_ID`): when `group.requireMention` is not `false` and Aside's bot ID is known, it prefixes `<@ASIDE_BOT_ID>`.
+3. It reads `channel_connections` and `channel_policies` from read-only `state.db` (falling back to `ASIDE_SLACK_BOT_ID`): when `group.requireMention` is not `false` and it finds Aside's bot ID, it prefixes `<@ASIDE_BOT_ID>`.
 4. Aside's official Slack connection routes the thread reply into the existing or new session. The receiver removes the buttons and temporary mention and records one of three collapsed states (localized for human UI via `ASIDE_ROUTINES_LOCALE` while keeping thread replies in English):
    - **`posted`**: `Selected "<label>" · <local time>` (`ko`: `선택: "<label>" · <현지 시각>`)
    - **`not_sent`** (definite rejection such as `not_in_channel`, `invalid_auth`, `missing_scope`): `Selected "<label>" · <local time> · Not posted to thread` (`ko`: `선택: "<label>" · <현지 시각> · 스레드 게시 실패`)
    - **`uncertain`** (potentially partial Slack failure such as `internal_error`, `fatal_error`, HTTP 5xx, or post-send network drop; never auto-retried): `Selected "<label>" · <local time> · Check thread` (`ko`: `선택: "<label>" · <현지 시각> · 스레드에서 게시 여부 확인`)
 
-Replying directly in the thread leaves the root card's buttons untouched (zero reply-watching, zero `Replied` labels, and zero extra prompt injection). If you already handled the question in a direct reply, do not click a button afterwards.
+Replying directly in the thread leaves the root card's buttons untouched (zero reply-watching, zero `Replied` labels, and zero extra prompt injection). If you handled the question in a direct reply, do not click a button afterwards.
 
 ## Safety Defaults
 
@@ -168,13 +169,13 @@ Editorial guards enforced by `composePost` / `validatePost`:
 <details>
 <summary>Two-layer architecture and JS extensions</summary>
 
-The CLI (`aside-routines serve`) always runs the pure public core with zero shell hooks (`ON_ACTION_CMD` is not supported).
+The CLI (`aside-routines serve`) always runs the pure public core with zero shell hooks (no `ON_ACTION_CMD` support).
 
 For trusted local launchers that need extra observation or App Home sections, import the single root entrypoint (`aside-routines`) and pass thin callbacks to `createReceiver(config, extensions)`:
 
-- `onSelection(event)`: Observe-only callback fired after delivery and initial `chat.update` (not re-invoked on `cardUpdated: false` card-repair clicks). Receives a frozen snapshot; errors are caught and logged.
-- `homeBlocks(context)`: Optional callback returning extra Block Kit blocks inserted right before the App Home footer (bounded within Slack's 100-block limit).
-- `resolveChannel(routine)`: Optional callback customizing how a routine's channel is labeled in App Home rows and the details modal.
+- `onSelection(event)`: Observe-only callback fired after delivery and initial `chat.update` (not re-invoked on `cardUpdated: false` card-repair clicks). Receives a frozen snapshot; the receiver catches and logs errors.
+- `homeBlocks(context)`: Optional callback returning extra Block Kit blocks inserted before the App Home footer (bounded within Slack's 100-block limit).
+- `resolveChannel(routine)`: Optional callback customizing how App Home labels a routine's channel in rows and the details modal.
 
 </details>
 
